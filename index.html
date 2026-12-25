@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>姿勢比對</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:#fff;font:15px -apple-system,"PingFang TC",sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+[hidden]{display:none!important}
+button{background:none;border:0;border-radius:0;color:#fff;font:inherit;padding:8px;cursor:pointer}
+button.on{font-weight:700;background:#444}
+button:disabled{opacity:.35}
+svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
+#app{height:100%;height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#view{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
+#stage{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none}
+#cv{position:absolute;inset:0;width:100%;height:100%;transform-origin:0 0}
+#fsb{position:absolute;right:4px;bottom:2px}
+#transport{display:flex;align-items:center;gap:2px;padding:0 8px}
+#transport .spd{font-size:13px;padding:8px}
+input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;width:100%;height:32px;margin:0;touch-action:none}
+input[type=range]::-webkit-slider-runnable-track{height:3px;background:#555}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:7px;background:#fff;margin-top:-5.5px}
+#seek{padding:0 12px}
+#status{display:flex;align-items:center;gap:8px;background:#222;padding:4px 12px;font-size:13px}
+#status span{flex:1}
+#dock{flex:0 0 38%;min-height:210px;display:flex;flex-direction:column}
+#panels{flex:1;overflow-y:auto;background:#111}
+.panel{padding:8px 16px 16px}
+.head{display:flex;justify-content:flex-end;height:36px}
+.row{display:flex;align-items:center;gap:8px;margin:4px 0}
+.row>label{flex:0 0 72px;font-size:13px}
+.row>input{flex:1}
+.row>output{flex:0 0 52px;text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
+.chips{display:flex;flex-wrap:wrap;background:#1c1c1c}
+.chips button{flex:1;font-size:13px}
+.big{display:block;width:100%;padding:16px;margin-bottom:8px;font-size:17px;font-weight:600}
+#upMe{background:#fff;color:#000}
+#upDemo{background:#333;color:#fff}
+#bar{display:flex;background:#1a1a1a}
+#bar button{flex:1;font-size:10px;padding:6px 0}
+#bar button.on{background:#383838}
+body.fs #dock,body.fs #status{display:none}
+body.fs #view{position:fixed;inset:0;z-index:5;background:#000;padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 56px)}
+#trim{position:fixed;inset:0;background:#000;z-index:20;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 24px)}
+#trim video{flex:1;min-height:0;width:100%;object-fit:contain}
+#strip{overflow-x:auto;padding:12px 24px;-webkit-overflow-scrolling:touch}
+#film{position:relative;height:56px;touch-action:pan-x}
+#thumbs{position:absolute;inset:0;width:100%;height:100%}
+#sel{position:absolute;top:-3px;bottom:-3px;border:solid #fff;border-width:3px 0;touch-action:none}
+#sel i{position:absolute;top:-3px;bottom:-3px;width:20px;background:#fff}
+#sel i:first-child{left:-20px}#sel i:last-child{right:-20px}
+#trimbar{display:flex;justify-content:space-between;align-items:center;padding:0 16px}
+#toast{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 8px);z-index:30;background:#333;padding:10px 16px;text-align:center;font-size:14px}
+#hidden{position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;opacity:.01;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="app">
+ <div id="view">
+  <div id="stage"><canvas id="cv"></canvas><button id="fsb" aria-label="全螢幕"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
+  <input type="range" id="seek" min="0" max="1000" value="0" aria-label="進度">
+  <div id="transport">
+   <button class="spd" data-s="0.25">0.25×</button><button class="spd" data-s="0.5">0.5×</button><button class="spd on" data-s="1">1×</button>
+   <button id="play" aria-label="播放" style="margin-left:12px"></button>
+  </div>
+ </div>
+ <div id="status" hidden><span></span><button hidden>取消</button></div>
+ <div id="dock">
+  <div id="panels">
+   <div class="panel" data-p="upload">
+    <button class="big" id="upMe">上傳我的影片</button>
+    <button class="big" id="upDemo">上傳示範影片</button>
+    <div class="chips"><button id="re0" disabled>重新截取我的</button><button id="re1" disabled>重新截取示範</button></div>
+   </div>
+   <div class="panel" data-p="align" hidden><div class="head"></div>
+    <div class="chips"><button id="remeasure">重新自動量測</button><button id="retime">重新估算時間</button></div>
+    <div class="row"><label>時間偏移</label><input type="range" id="off" min="-10" max="10" step="0.01" value="0"><output></output></div>
+    <div class="row"><label>透明度</label><input type="range" id="op" min="0" max="1" step="0.01" value="0.5"><output></output></div>
+    <div class="chips"><button id="marks" class="on">肩髖標記</button></div>
+   </div>
+   <div class="panel" data-p="time" hidden><div class="head"></div>
+    <div class="row"><label>我的速度</label><input type="range" id="v0" min="0.1" max="2" step="0.05" value="1"><output></output></div>
+    <div class="chips" data-v="0"></div>
+    <div class="row"><label>示範速度</label><input type="range" id="v1" min="0.1" max="2" step="0.05" value="1"><output></output></div>
+    <div class="chips" data-v="1"></div>
+    <div class="chips" style="margin-top:8px"><button id="prev">後退一格</button><button id="next">前進一格</button><button id="restart">從頭播放</button></div>
+   </div>
+   <div class="panel" data-p="tune" hidden><div class="head"></div>
+    <div class="row"><label>左右</label><input type="range" id="tx" min="-1" max="1" step="0.01" value="0"><output></output></div>
+    <div class="row"><label>上下</label><input type="range" id="ty" min="-1" max="1" step="0.01" value="0"><output></output></div>
+    <div class="row"><label>大小</label><input type="range" id="ts" min="0.6" max="1.6" step="0.01" value="1"><output></output></div>
+    <div class="row"><label>旋轉</label><input type="range" id="tr" min="-30" max="30" step="0.5" value="0"><output></output></div>
+    <div class="chips"><button id="mirror">鏡像</button><button id="treset">重設</button></div>
+   </div>
+   <div class="panel" data-p="mode" hidden><div class="head"></div>
+    <div class="chips"><button data-m="overlay" class="on">重疊比對</button><button data-m="blink">閃爍比對</button><button data-m="side">並排比對</button><button id="neg">負片</button></div>
+   </div>
+   <div class="panel" data-p="save" hidden><div class="head"></div>
+    <div class="row"><input id="name" placeholder="名稱" style="background:#222;border:0;border-radius:0;color:#fff;padding:10px;font-size:16px;min-width:0"><button id="doSave">儲存</button></div>
+    <div id="list"></div>
+   </div>
+   <div class="panel" data-p="export" hidden><div class="head"></div>
+    <div class="chips"><button id="ex1">目前速度輸出</button><button id="ex2">放慢一半輸出</button></div>
+    <div class="chips" style="margin-top:8px"><button id="share" hidden>分享／存到相簿</button><button id="dl" hidden>下載</button></div>
+   </div>
+  </div>
+  <div id="bar"></div>
+ </div>
+</div>
+<div id="trim" hidden>
+ <video playsinline muted preload="auto"></video>
+ <div id="strip"><div id="film"><canvas id="thumbs"></canvas><div id="sel"><i></i><i></i></div></div></div>
+ <div id="trimbar"><button id="tx0" aria-label="取消"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button><button id="tplay" aria-label="試播"></button><span id="tlen"></span><button id="tok" aria-label="確認"><svg viewBox="0 0 24 24"><path d="M4 12l5 6L20 6"/></svg></button></div>
+</div>
+<div id="toast" hidden></div>
+<div id="hidden"></div>
+<input type="file" id="file" accept="video/*" hidden>
+
+<script>
+'use strict';
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const PLAY='<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="#fff"/></svg>', PAUSE='<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>';
+const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+
+const S={clips:[null,null],off:0,v:[1,1],op:.5,neg:false,mode:'overlay',marks:true,tx:0,ty:0,ts:1,tr:0,mirror:false,zoom:[1,0,0]};
+try{S.neg=localStorage.getItem('neg')==='1'}catch(e){}
+let playing=false, pos=[0,0], clock=0, last=0, pending=null, views=null, exporting=null, dirty=true;
+
+function toast(m,ms=3500){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t._t);t._t=setTimeout(()=>t.hidden=true,ms)}
+function status(m,onCancel){const s=$('#status');s.hidden=!m;s.firstElementChild.textContent=m||'';const b=s.lastElementChild;b.hidden=!onCancel;b.onclick=onCancel||null}
+
+/* ---------- video helpers ---------- */
+function once(el,ev,ms,msg){return new Promise((res,rej)=>{const done=f=>{clearTimeout(t);el.removeEventListener(ev,ok);el.removeEventListener('error',bad);f()};
+ const ok=()=>done(res), bad=()=>done(()=>rej(new Error('影片無法讀取')));const t=setTimeout(()=>done(()=>rej(new Error(msg||'影片讀取逾時'))),ms);el.addEventListener(ev,ok);el.addEventListener('error',bad)})}
+async function openVideo(url){const v=document.createElement('video');v.muted=true;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';$('#hidden').appendChild(v);
+ const p=once(v,'loadeddata',20000);v.src=url;v.load();v.play().then(()=>v.pause()).catch(()=>{});await p;v.pause();
+ if(!v.videoWidth){dropVideo(v);throw new Error('此瀏覽器無法解碼影片畫面（可能是 HEVC 格式），請改用 Safari 或轉成 H.264')}
+ if(!isFinite(v.duration)){v.currentTime=1e7;await once(v,'seeked',10000);v.currentTime=0}return v}
+async function seek(v,t){t=clamp(t,0,Math.max(0,v.duration-.02));if(Math.abs(v.currentTime-t)<.001&&v.readyState>=2)return;const p=once(v,'seeked',8000,'跳轉影片逾時');v.currentTime=t;await p}
+const dropVideo=v=>{v.removeAttribute('src');v.load();v.remove()};
+
+/* ---------- pose detection ---------- */
+let detectorP=null;
+function getDetector(){
+ if(window.__detect)return Promise.resolve(window.__detect);
+ if(!detectorP){detectorP=Promise.race([(async()=>{
+   const m=await import(MP+'/vision_bundle.mjs');
+   const fs=await m.FilesetResolver.forVisionTasks(MP+'/wasm');
+   const make=d=>m.PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'IMAGE',numPoses:3,minPoseDetectionConfidence:.4});
+   let lm;try{lm=await make('CPU')}catch(e){lm=await make('GPU')}
+   return async canvas=>lm.detect(canvas).landmarks;
+  })(),new Promise((_,r)=>setTimeout(()=>r(new Error('AI 模型下載逾時，請確認網路後重試')),90000))]).catch(e=>{detectorP=null;throw /逾時/.test(e.message)?e:new Error('AI 模型載入失敗，請確認網路後重試')})}
+ return detectorP}
+const BODY=[0,11,12,13,14,15,16,23,24,25,26,27,28,29,30,31,32];
+function parsePose(poses,w,h){
+ let best=null,area=0;
+ for(const p of poses||[]){const xs=BODY.map(i=>p[i].x),ys=BODY.map(i=>p[i].y);const a=(Math.max(...xs)-Math.min(...xs))*(Math.max(...ys)-Math.min(...ys));if(a>area){area=a;best=p}}
+ if(!best)return null;
+ if([11,12,23,24].some(i=>(best[i].visibility??1)<.3))return null;
+ return best.map(p=>[p.x*w,p.y*h])}
+async function grab(v,t,width,det,ctx){await seek(v,t);const k=Math.min(1,width/v.videoWidth),c=ctx.canvas;c.width=Math.round(v.videoWidth*k);c.height=Math.round(v.videoHeight*k);
+ ctx.drawImage(v,0,0,c.width,c.height);return parsePose(await det(c,v,t,ctx.canvas.dataset.who),v.videoWidth,v.videoHeight)}
+
+const cache=new Map();
+const ckey=c=>[c.file.name,c.file.size,c.file.lastModified,c.in.toFixed(2),c.out.toFixed(2)].join('|');
+function sampleTimes(c){const len=c.out-c.in,step=Math.max(1/15,len/90),a=[];for(let t=c.in;t<c.out-.04;t+=step)a.push(t);a.push(c.out-.03);return a}
+let job=null;
+async function measure(force){
+ const [a,b]=S.clips;if(!a||!b)return;
+ if(job)job.cancel=true;
+ const me=job={cancel:false};
+ const stop=()=>{me.cancel=true;status('');toast('已取消量測')};
+ const clips=[a,b];let vids=[];
+ try{
+  if(!force&&clips.every(c=>cache.has(ckey(c)))){clips.forEach(c=>c.track=cache.get(ckey(c)));finishAlign(true);status('');return}
+  clips.forEach(c=>c.track=null);views=null;dirty=true;
+  status('下載 AI 模型…',stop);
+  const det=await getDetector();if(me.cancel)return;
+  vids=await Promise.all(clips.map(c=>openVideo(c.url)));
+  const times=clips.map(sampleTimes), res=clips.map(()=>new Map()), ctx=clips.map((c,i)=>{const x=document.createElement('canvas').getContext('2d',{willReadFrequently:true});x.canvas.dataset.who=i;return x});
+  const total=times[0].length+times[1].length;let n=0;
+  const one=async(i,t)=>{if(res[i].has(t))return;let p=null;
+   try{p=await grab(vids[i],t,640,det,ctx[i])}catch(e){}
+   if(!p&&!me.cancel){try{p=await grab(vids[i],t,1280,det,ctx[i])}catch(e){}}
+   res[i].set(t,p);status(`量測 ${++n}/${total}`,stop)};
+  const build=i=>times[i].filter(t=>res[i].get(t)).map(t=>({t,p:res[i].get(t)}));
+  const run=async pick=>{await Promise.all([0,1].map(async i=>{for(const t of pick(times[i])){if(me.cancel||Date.now()-began>180000)return;await one(i,t)}}))};
+  const began=Date.now();
+  await run(ts=>[...new Set([0,1,2,3].map(k=>ts[Math.round(k*(ts.length-1)/3)]))]);
+  if(me.cancel)return;
+  if([0,1].every(i=>build(i).length>=2)){clips.forEach((c,i)=>c.track=build(i));finishAlign(false);setPlaying(true)}
+  for(const every of[4,2,1])await run(ts=>ts.filter((_,k)=>k%every===0||k===ts.length-1));
+  if(me.cancel)return;
+  const bad=[0,1].find(i=>build(i).length<2);
+  if(bad!==undefined)throw new Error(`${bad?'示範':'我的'}影片偵測不到完整的肩膀與髖部`);
+  if(n<total){if([0,1].some(i=>res[i].size<times[i].length/3))throw new Error('量測逾時，請縮短截取範圍後重試');toast('量測時間過長，僅用部分畫格計算',5000)}
+  clips.forEach((c,i)=>{c.track=build(i);if(n>=total)cache.set(ckey(c),c.track)});
+  finishAlign(true);status('');
+ }catch(e){if(!me.cancel){status('');toast('量測失敗：'+e.message,8000)}}
+ finally{vids.forEach(dropVideo)}
+}
+function finishAlign(estimate){views=null;dirty=true;
+ if(estimate&&!offTouched){const e=estimateOffset();window.__est=e;
+  if(e?.ok){S.off=e.off;clock=clamp(clock,0,total());pos=localAt(clock);syncVideos(true);ui()}else toast('時間對齊信心不足，請手動調整偏移',5000)}
+ if(!playing&&!estimate)setPlaying(true);else if(!playing&&(estimate&&clock===0))setPlaying(true)}
+let offTouched=false;
+
+/* ---------- geometry ---------- */
+function at(tr,t){if(!tr||!tr.length)return null;if(t<=tr[0].t)return tr[0].p;const n=tr.length-1;if(t>=tr[n].t)return tr[n].p;
+ let i=1;while(tr[i].t<t)i++;const a=tr[i-1],b=tr[i],k=(t-a.t)/(b.t-a.t);return a.p.map((q,j)=>[q[0]+(b.p[j][0]-q[0])*k,q[1]+(b.p[j][1]-q[1])*k])}
+const mid=(p,i,j)=>[(p[i][0]+p[j][0])/2,(p[i][1]+p[j][1])/2];
+const center=p=>{const s=mid(p,11,12),h=mid(p,23,24);return[(s[0]+h[0])/2,(s[1]+h[1])/2]};
+const torso=p=>{const s=mid(p,11,12),h=mid(p,23,24);return Math.hypot(s[0]-h[0],s[1]-h[1])};
+const median=a=>{a=[...a].sort((x,y)=>x-y);return a[a.length>>1]};
+/* 身體大小：軀幹長與肩寬、髖寬合併取中位數，避免轉身時忽大忽小 */
+function bodySize(c){return median(c.track.map(k=>torso(k.p)))}
+/* 回傳 3x2 矩陣：影片像素 → 共同座標（以「我的影片」像素為準） */
+function matrix(i,t){
+ const [a,b]=S.clips;if(i===0)return[1,0,0,1,0,0];
+ if(!a?.track||!b?.track){const k=a&&b?a.h/b.h:1;return[k,0,0,k,0,0]}
+ const pa=at(a.track,a.cur), pb=at(b.track,t);
+ const base=bodySize(a)/bodySize(b);
+ const near=(c,u)=>{let s=0,n=0;for(const d of[-.4,-.2,0,.2,.4]){s+=torso(at(c.track,u+d));n++}return s/n};
+ const local=(near(a,a.cur)/bodySize(a))/(near(b,t)/bodySize(b));
+ const k=base*clamp(local,.85,1.18)*S.ts, r=S.tr*Math.PI/180, m=S.mirror?-1:1;
+ const ca=center(pa), cb=center(pb), unit=bodySize(a);
+ const A=Math.cos(r)*k*m, B=Math.sin(r)*k*m, C=-Math.sin(r)*k, D=Math.cos(r)*k;
+ return[A,B,C,D,ca[0]+S.tx*unit-(A*cb[0]+C*cb[1]), ca[1]+S.ty*unit-(B*cb[0]+D*cb[1])]}
+const ap=(m,x,y)=>[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]];
+/* 全身範圍（含頭頂、手掌、腳尖的邊距），取整段影片聯集 → 固定鏡頭，不裁到四肢 */
+function extend(box,p,m,unit){const pad=unit*.45;for(const i of BODY){const[x,y]=ap(m,p[i][0],p[i][1]);const e=i===0?pad*1.2:pad*.6;box[0]=Math.min(box[0],x-e);box[1]=Math.min(box[1],y-e);box[2]=Math.max(box[2],x+e);box[3]=Math.max(box[3],y+e)}}
+function computeViews(){
+ const [a,b]=S.clips,empty=()=>[1e9,1e9,-1e9,-1e9];
+ if(!a?.track||!b?.track)return null;
+ const both=empty(),one=[empty(),empty()],unit=bodySize(a),keep=a.cur;
+ const d=Math.max(dur(0),dur(1));
+ for(let T=0;T<=d+.001;T+=.08){const l=localAt(T);a.cur=a.in+l[0];const tb=b.in+l[1];
+  const pa=at(a.track,a.cur),pb=at(b.track,tb),m=matrix(1,tb),I=[1,0,0,1,0,0];
+  extend(both,pa,I,unit);extend(both,pb,m,unit);extend(one[0],pa,I,unit);extend(one[1],pb,m,unit)}
+ a.cur=keep;return{both,one}}
+
+/* ---------- time ---------- */
+const len=i=>S.clips[i]?S.clips[i].out-S.clips[i].in:0;
+const dur=i=>Math.max(0,(len(i)-(i?S.off:0))/S.v[i]);
+const total=()=>Math.max(dur(0),dur(1))||0;
+const localAt=T=>[clamp(T*S.v[0],0,len(0)),clamp(T*S.v[1]+(S.off),0,len(1))];
+/* 兩部影片一律由同一個時間軸 clock 換算位置，偏移（含負值）在播放中才不會跑掉 */
+const nowT=()=>clock;
+function goto(T){clock=clamp(T,0,total());pos=localAt(clock);syncVideos(true);dirty=true}
+function setPlaying(p){playing=p;$('#play').innerHTML=p?PAUSE:PLAY;last=performance.now();if(!p)S.clips.forEach(c=>c?.video.pause());syncVideos(true)}
+let speedMult=1; /* 只在輸出放慢時使用 */
+function syncVideos(force){
+ S.clips.forEach((c,i)=>{if(!c)return;const v=c.video,want=c.in+clamp(pos[i],0,len(i)-.03),rate=S.v[i]*speedMult;
+  const waiting=i===1&&playing&&clock*S.v[1]+S.off<=0;
+  const run=playing&&pos[i]<len(i)-.03&&!waiting&&rate>=.0625;
+  if(run){v.playbackRate=Math.min(rate,4);const d=v.currentTime-want;
+   if(force||Math.abs(d)>.2){if(!v.seeking)v.currentTime=want}else if(Math.abs(d)>.04)v.playbackRate=clamp(rate*(1-d),.0625,4);
+   if(v.paused)v.play().catch(()=>{})}
+  else{if(!v.paused)v.pause();if(!v.seeking&&Math.abs(v.currentTime-want)>.02)v.currentTime=want}})}
+
+/* ---------- drawing ---------- */
+const cv=$('#cv'),cx=cv.getContext('2d'),layer=document.createElement('canvas'),lx=layer.getContext('2d');
+function fit(box,x,y,w,h){const bw=box[2]-box[0],bh=box[3]-box[1],k=Math.min(w/bw,h/bh);return[k,x+(w-bw*k)/2-box[0]*k,y+(h-bh*k)/2-box[1]*k]}
+/* 跳轉中沿用上一格，避免閃黑 */
+function frameOf(c){const v=c.video;if(v.readyState>=2&&!v.seeking){const k=Math.min(1,1280/Math.max(c.w,c.h));if(!c.frame){c.frame=document.createElement('canvas');c.frame.width=Math.round(c.w*k);c.frame.height=Math.round(c.h*k)}c.frame.getContext('2d').drawImage(v,0,0,c.frame.width,c.frame.height)}return c.frame}
+function drawClip(i,f,alpha,region,W,H){
+ const c=S.clips[i],v=frameOf(c);if(!v)return;
+ if(layer.width!==W||layer.height!==H){layer.width=W;layer.height=H}
+ lx.setTransform(1,0,0,1,0,0);lx.globalCompositeOperation='source-over';lx.clearRect(0,0,W,H);
+ const t=c.cur,m=matrix(i,t),[k,ox,oy]=f;
+ lx.setTransform(k*m[0],k*m[1],k*m[2],k*m[3],k*m[4]+ox,k*m[5]+oy);
+ lx.drawImage(v,0,0,c.w,c.h);
+ if(i===1&&S.neg){lx.globalCompositeOperation='difference';lx.fillStyle='#fff';lx.fillRect(0,0,c.w,c.h);lx.globalCompositeOperation='source-over'}
+ cx.save();cx.beginPath();cx.rect(...region);cx.clip();cx.globalAlpha=alpha;cx.drawImage(layer,0,0);cx.restore()}
+function drawMarks(i,f){const c=S.clips[i];if(!S.marks||!c.track)return;const p=at(c.track,c.cur),m=matrix(i,c.cur),r=Math.max(3,cv.width/160);
+ cx.save();for(const j of[11,12,23,24]){const[x,y]=ap(m,p[j][0],p[j][1]);cx.beginPath();cx.arc(x*f[0]+f[1],y*f[0]+f[2],r,0,7);cx.fillStyle=i?'#888':'#fff';cx.fill();cx.lineWidth=r/3;cx.strokeStyle=i?'#fff':'#000';cx.stroke()}cx.restore()}
+function render(){
+ const W=cv.width,H=cv.height;cx.globalCompositeOperation='source-over';cx.globalAlpha=1;cx.fillStyle='#000';cx.fillRect(0,0,W,H);
+ const have=[0,1].filter(i=>S.clips[i]);if(!have.length)return;
+ S.clips.forEach((c,i)=>{if(c)c.cur=playing&&!c.video.paused?clamp(c.video.currentTime,c.in,c.out):c.in+clamp(pos[i],0,len(i))});
+ if(!views)views=computeViews();
+ const whole=[0,0,W,H];
+ const dflt=i=>{const c=S.clips[i],m=matrix(i,c.cur),a=ap(m,0,0),b=ap(m,c.w,c.h);return[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]};
+ if(have.length<2){const i=have[0],c=S.clips[i];const f=fit([0,0,c.w,c.h],...whole);cx.setTransform(f[0],0,0,f[0],f[1],f[2]);const fr=frameOf(c);if(fr)cx.drawImage(fr,0,0,c.w,c.h);cx.setTransform(1,0,0,1,0,0);return}
+ if(S.mode==='side'){[0,1].forEach(i=>{const reg=[i*W/2,0,W/2,H],f=fit(views?views.one[i]:dflt(i),...reg);drawClip(i,f,1,reg,W,H);drawMarks(i,f)});return}
+ const f=fit(views?views.both:dflt(0),...whole);
+ if(S.mode==='blink'){const i=Math.floor((exporting?nowT()*speedMult**-1:performance.now()/1000)*2)%2;drawClip(i,f,1,whole,W,H);drawMarks(i,f);return}
+ cx.globalCompositeOperation='lighter';drawClip(0,f,1-S.op,whole,W,H);drawClip(1,f,S.op,whole,W,H);cx.globalCompositeOperation='source-over';
+ drawMarks(0,f);drawMarks(1,f)}
+function resize(){if(exporting)return;const s=$('#stage'),d=Math.min(2,devicePixelRatio||1),w=Math.round(s.clientWidth*d),h=Math.round(s.clientHeight*d);if(w&&h&&(cv.width!==w||cv.height!==h)){cv.width=w;cv.height=h;dirty=true}}
+function tick(now){
+ const dt=Math.min(.1,Math.max(0,(now-last)/1000));last=now;
+ if(playing){
+  clock=Math.min(total(),clock+dt*speedMult);pos=localAt(clock);
+  if(clock>=total()-.001){
+   if(exporting){exporting.done()}else{clock=0;pos=localAt(0);syncVideos(true)}
+  }else syncVideos(false)}
+ else if(!exporting)syncVideos(false);
+ resize();render();
+ const T=total();if(T&&!seeking)$('#seek').value=Math.round(nowT()/T*1000);
+ requestAnimationFrame(tick)}
+
+/* ---------- time offset estimate ---------- */
+/* 四肢方向（上臂、前臂、大腿、小腿）：只看角度，不受身高、手腳長度與拍攝遠近影響 */
+const SEG=[[11,13,1],[13,15,1],[12,14,1],[14,16,1],[23,25,.5],[25,27,.3],[24,26,.5],[26,28,.3]];
+const SWAP=[2,3,0,1,6,7,4,5];
+function series(i,mirror,step){const c=S.clips[i],a=[];
+ for(let t=0;t<=len(i)+1e-6;t+=step){const p=at(c.track,c.in+t),m=mirror?-1:1;
+  a.push(SEG.map(([j,k])=>{const x=(p[k][0]-p[j][0])*m,y=p[k][1]-p[j][1],h=Math.hypot(x,y)||1;return[x/h,y/h]}))}
+ return a.map((u,n)=>{const l=Math.max(0,n-2),r=Math.min(a.length-1,n+2),dt=(r-l)*step||1;
+  const sp=SEG.map((_,k)=>Math.hypot(a[r][k][0]-a[l][k][0],a[r][k][1]-a[l][k][1])/dt);
+  return{u,e:sp.reduce((s,v,k)=>s+v*SEG[k][2],0),
+   up:Math.max(-(u[0][1]+u[1][1])/2,-(u[2][1]+u[3][1])/2), /* 較高那隻手舉多高 */
+   arm:Math.max(sp[0]+sp[1],sp[2]+sp[3])}})}              /* 較快那隻手的速度 */
+/* 快速揮拍時模型可能左右認反，所以兩種配對取較像者 */
+function likeness(p,q){const f=sw=>{let s=0,w=0;SEG.forEach((g,k)=>{const v=q[sw?SWAP[k]:k];s+=g[2]*(p[k][0]*v[0]+p[k][1]*v[1]);w+=g[2]});return s/w};return Math.max(f(false),f(true)-.02)}
+const std=a=>{const m=a.reduce((s,x)=>s+x,0)/a.length;return Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/a.length)};
+function corr(P,k){let a=0,b=0;for(const[p,q]of P){a+=p[k];b+=q[k]}a/=P.length;b/=P.length;let n=0,x=0,y=0;for(const[p,q]of P){n+=(p[k]-a)*(q[k]-b);x+=(p[k]-a)**2;y+=(q[k]-b)**2}return n/Math.sqrt(x*y||1)}
+function estimateOffset(){
+ const [a,b]=S.clips;if(!a?.track||!b?.track)return null;
+ const step=1/30,A=series(0,false,step),B=series(1,S.mirror,step),minN=Math.max(8,Math.floor(Math.min(A.length,B.length)*.6)),res=[];
+ /* 手臂幾乎不動的運動（例如深蹲），手臂特徵的權重自動降到接近 0 */
+ const wa=Math.min(1,std(A.map(x=>x.up))/.3,std(B.map(x=>x.up))/.3);
+ for(let d=-(A.length-minN);d<=B.length-minN;d++){
+  const P=[];for(let i=0;i<A.length;i++){const j=i+d;if(j>=0&&j<B.length)P.push([A[i],B[j]])}
+  if(P.length<minN)continue;
+  let pose=0,W=0;for(const[p,q]of P){const w=.2+(p.arm+q.arm)/6;pose+=w*likeness(p.u,q.u);W+=w}pose/=W;
+  const move=corr(P,'e'),up=corr(P,'up'),arm=corr(P,'arm');
+  res.push({off:d*step,corr:move,score:(.5*pose+.2*move+wa*.25*(up+arm))/(.7+.5*wa)-.1*(1-P.length/Math.min(A.length,B.length))})}
+ if(!res.length)return null;
+ const best=res.reduce((p,q)=>q.score>p.score?q:p);
+ const rival=Math.max(-1,...res.filter(r=>Math.abs(r.off-best.off)>.35).map(r=>r.score));
+ return{off:best.off,ok:best.score>.55&&best.score-rival>.04,score:best.score,corr:best.corr,margin:best.score-rival}}
+function applyOffset(){const e=estimateOffset();window.__est=e;
+ if(e?.ok){setOffset(e.off);toast('已套用時間偏移')}else toast('時間對齊信心不足，請手動調整偏移',5000);goto(0)}
+function setOffset(x){S.off=x;clock=clamp(clock,0,total());pos=localAt(clock);views=null;dirty=true;ui()}
+
+/* ---------- ui ---------- */
+function ui(){
+ $('#off').value=S.off;$('#op').value=S.op;$('#v0').value=S.v[0];$('#v1').value=S.v[1];$('#tx').value=S.tx;$('#ty').value=S.ty;$('#ts').value=S.ts;$('#tr').value=S.tr;
+ $$('.row input[type=range]').forEach(r=>{const o=r.nextElementSibling,x=+r.value;o.textContent=r.id==='off'?x.toFixed(2)+'s':r.id==='op'?Math.round(x*100)+'%':r.id[0]==='v'?x.toFixed(2)+'×':r.id==='tr'?x+'°':x.toFixed(2)});
+ $('#neg').classList.toggle('on',S.neg);$('#mirror').classList.toggle('on',S.mirror);$('#marks').classList.toggle('on',S.marks);
+ $$('[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===S.mode));
+ $$('.spd').forEach(b=>b.classList.toggle('on',S.v[0]==b.dataset.s&&S.v[1]==b.dataset.s));
+ [0,1].forEach(i=>$('#re'+i).disabled=!S.clips[i]);
+ const z=S.zoom;cv.style.transform=`translate(${z[1]*100}%,${z[2]*100}%) scale(${z[0]})`}
+const ICONS={upload:['上傳','M12 16V4M7 9l5-5 5 5M4 20h16'],align:['對齊','M12 3v18M3 12h18M8 8h8v8H8z'],time:['時間','M12 7v5l3 2M12 3a9 9 0 100 18 9 9 0 000-18'],tune:['微調','M4 7h16M4 17h16M9 4v6M15 14v6'],mode:['模式','M4 4h11v11H4zM9 9h11v11H9z'],save:['儲存','M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7'],export:['輸出','M12 3v12M7 10l5 5 5-5M4 21h16']};
+function panel(name){$$('.panel').forEach(p=>p.hidden=p.dataset.p!==name);$$('#bar button').forEach(b=>b.classList.toggle('on',b.dataset.p===name));if(name==='save')listSaves()}
+$('#bar').innerHTML=Object.entries(ICONS).map(([k,[n,d]])=>`<button data-p="${k}"><svg viewBox="0 0 24 24"><path d="${d}"/></svg>${n}</button>`).join('');
+$('#bar').onclick=e=>{const b=e.target.closest('button');if(b)panel(b.dataset.p)};
+$$('.head').forEach(h=>{h.innerHTML='<button aria-label="完成"><svg viewBox="0 0 24 24"><path d="M4 12l5 6L20 6"/></svg></button>';h.firstChild.onclick=()=>panel('upload')});
+$$('[data-v]').forEach(box=>{for(const s of[.25,.5,.75,1,1.5,2]){const b=document.createElement('button');b.textContent=s+'×';b.onclick=()=>setSpeed(+box.dataset.v,s);box.appendChild(b)}});
+function setSpeed(i,s){if(i===0)clock*=S.v[0]/s;S.v[i]=s;clock=clamp(clock,0,total());pos=localAt(clock);views=null;syncVideos(false);ui()}
+$$('.spd').forEach(b=>b.onclick=()=>{setSpeed(0,+b.dataset.s);setSpeed(1,+b.dataset.s)});
+$('#v0').oninput=e=>setSpeed(0,+e.target.value);$('#v1').oninput=e=>setSpeed(1,+e.target.value);
+$('#off').oninput=e=>{offTouched=true;setOffset(+e.target.value);syncVideos(true)};
+$('#op').oninput=e=>{S.op=+e.target.value;ui()};
+for(const k of['tx','ty','ts','tr'])$('#'+k).oninput=e=>{S[k]=+e.target.value;views=null;ui()};
+$('#mirror').onclick=()=>{S.mirror=!S.mirror;views=null;ui()};
+$('#treset').onclick=()=>{Object.assign(S,{tx:0,ty:0,ts:1,tr:0,mirror:false});views=null;ui()};
+$('#marks').onclick=()=>{S.marks=!S.marks;ui()};
+$('#neg').onclick=()=>{S.neg=!S.neg;try{localStorage.setItem('neg',S.neg?'1':'0')}catch(e){}ui()};
+$$('[data-m]').forEach(b=>b.onclick=()=>{S.mode=b.dataset.m;ui()});
+$('#remeasure').onclick=()=>{if(!S.clips[0]||!S.clips[1])return toast('請先上傳兩部影片');setPlaying(false);offTouched=false;measure(true)};
+$('#retime').onclick=()=>{if(!S.clips[0]?.track)return toast('尚未完成量測');applyOffset()};
+$('#play').onclick=()=>{if(S.clips[0]||S.clips[1])setPlaying(!playing)};
+const step=d=>{setPlaying(false);goto(nowT()+d/30)};$('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);
+$('#restart').onclick=()=>{goto(0);setPlaying(true)};
+let seeking=false,resume=false;
+$('#seek').addEventListener('input',e=>{if(!seeking){seeking=true;resume=playing;setPlaying(false)}goto(e.target.value/1000*total())});
+const endSeek=()=>{if(seeking){seeking=false;if(resume)setPlaying(true)}};
+for(const ev of['change','pointerup','touchend','touchcancel'])$('#seek').addEventListener(ev,endSeek);
+$('#fsb').onclick=()=>{document.body.classList.toggle('fs')};
+/* 雙指縮放、拖曳、雙擊還原 */
+{const st=$('#stage'),pts=new Map();let lastTap=0,moved=0;
+ st.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;st.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);moved=0});
+ st.addEventListener('pointermove',e=>{const p=pts.get(e.pointerId);if(!p)return;const r=st.getBoundingClientRect(),z=S.zoom,other=[...pts].find(q=>q[0]!==e.pointerId)?.[1],q=[e.clientX,e.clientY];
+  moved+=Math.abs(q[0]-p[0])+Math.abs(q[1]-p[1]);
+  if(other){const d0=Math.hypot(p[0]-other[0],p[1]-other[1]),d1=Math.hypot(q[0]-other[0],q[1]-other[1]),s=clamp(z[0]*d1/(d0||1),1,6),mx=(other[0]+q[0])/2-r.left,my=(other[1]+q[1])/2-r.top,k=s/z[0];
+   z[1]=(mx-(mx-z[1]*r.width)*k)/r.width;z[2]=(my-(my-z[2]*r.height)*k)/r.height;z[0]=s}
+  else{z[1]+=(q[0]-p[0])/r.width;z[2]+=(q[1]-p[1])/r.height}
+  z[1]=clamp(z[1],1-z[0],0);z[2]=clamp(z[2],1-z[0],0);pts.set(e.pointerId,q);ui()});
+ const up=e=>{if(!pts.delete(e.pointerId)||moved>8||pts.size)return;if(Date.now()-lastTap<320){S.zoom=[1,0,0];ui();lastTap=0}else lastTap=Date.now()};
+ st.addEventListener('pointerup',up);st.addEventListener('pointercancel',up)}
+
+/* ---------- upload & trim ---------- */
+let picking=0;
+$('#upMe').onclick=()=>{picking=0;$('#file').click()};$('#upDemo').onclick=()=>{picking=1;$('#file').click()};
+$('#file').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(file)await load(picking,file)};
+async function load(i,file){
+ let video;const url=URL.createObjectURL(file);
+ try{status('讀取影片…');video=await openVideo(url);status('')}catch(err){status('');URL.revokeObjectURL(url);return toast(err.message+'（'+file.name+'）',6000)}
+ const c={file,url,video,w:video.videoWidth,h:video.videoHeight,full:video.duration,in:0,out:Math.min(10,video.duration),track:null,cur:0};
+ if(pending){const s=pending.clips[i];Object.assign(c,{in:s.in,out:s.out,track:s.track});
+  if(Math.abs(s.full-c.full)>.25){dropVideo(video);URL.revokeObjectURL(url);return toast(`長度不符，請選原本的${i?'示範':'我的'}影片（${s.name}）`,6000)}
+  install(i,c);if(S.clips[0]&&S.clips[1])restore();else toast('再上傳另一部影片');return}
+ const r=await trim(c);
+ if(!r){dropVideo(video);URL.revokeObjectURL(url);return}
+ Object.assign(c,r);install(i,c);afterTrim()}
+function install(i,c){const old=S.clips[i];if(old){dropVideo(old.video);URL.revokeObjectURL(old.url)}S.clips[i]=c;c.video.addEventListener('seeked',()=>dirty=true);
+ $(i?'#upDemo':'#upMe').textContent=(i?'示範影片':'我的影片')+' ✓';views=null;clock=0;pos=[0,0];ui()}
+function afterTrim(){setPlaying(false);clock=0;pos=[0,0];S.off=0;offTouched=false;views=null;ui();if(S.clips[0]&&S.clips[1])measure(false);else syncVideos(true)}
+for(const i of[0,1])$('#re'+i).onclick=async()=>{const c=S.clips[i];setPlaying(false);if(job)job.cancel=true;status('');const r=await trim(c);
+ if(r&&(r.in!==c.in||r.out!==c.out)){Object.assign(c,r);S.clips.forEach(x=>x&&(x.track=null));afterTrim()}else if(S.clips[0]?.track===null&&S.clips[1])measure(false)};
+function trim(c){return new Promise(resolve=>{
+ const box=$('#trim'),v=box.querySelector('video'),strip=$('#strip'),film=$('#film'),sel=$('#sel'),th=$('#thumbs'),D=c.full;
+ let a=c.in,b=c.out,alive=true;box.hidden=false;v.src=c.url;v.load();v.play().then(()=>{v.pause();v.currentTime=a}).catch(()=>{});
+ const vw=strip.clientWidth-48,W=D>10?D/10*vw*.85:vw,pps=W/D;film.style.width=W+'px';strip.scrollLeft=a>0?a*pps-24:0;
+ const draw=()=>{sel.style.left=a*pps+'px';sel.style.width=(b-a)*pps+'px';$('#tlen').textContent=(b-a).toFixed(1)+' 秒'};draw();
+ $('#tplay').innerHTML=PLAY;
+ (async()=>{let t;try{t=await openVideo(c.url);const n=Math.min(60,Math.max(8,Math.ceil(W/40)));th.width=n*40;th.height=56;const g=th.getContext('2d');
+   for(let k=0;k<n&&alive;k++){await seek(t,(k+.5)*D/n);const s=Math.max(40/t.videoWidth,56/t.videoHeight);g.save();g.beginPath();g.rect(k*40,0,40,56);g.clip();g.drawImage(t,k*40+(40-t.videoWidth*s)/2,(56-t.videoHeight*s)/2,t.videoWidth*s,t.videoHeight*s);g.restore()}}catch(e){}finally{t&&dropVideo(t)}})();
+ let drag=null;
+ sel.onpointerdown=e=>{e.preventDefault();sel.setPointerCapture(e.pointerId);const h=e.target===sel.firstElementChild?'a':e.target===sel.lastElementChild?'b':'m';drag={h,x:e.clientX,a,b};v.pause();$('#tplay').innerHTML=PLAY};
+ sel.onpointermove=e=>{if(!drag)return;const d=(e.clientX-drag.x)/pps,min=Math.min(.5,D);
+  if(drag.h==='a'){a=clamp(drag.a+d,Math.max(0,b-10),b-min);v.currentTime=a}
+  else if(drag.h==='b'){b=clamp(drag.b+d,a+min,Math.min(D,a+10));v.currentTime=b}
+  else{const L=drag.b-drag.a;a=clamp(drag.a+d,0,D-L);b=a+L;v.currentTime=a}draw()};
+ sel.onpointerup=sel.onpointercancel=()=>drag=null;
+ $('#tplay').onclick=()=>{if(v.paused){v.currentTime=a;v.play().catch(()=>{});$('#tplay').innerHTML=PAUSE}else{v.pause();$('#tplay').innerHTML=PLAY}};
+ v.ontimeupdate=()=>{if(!v.paused&&v.currentTime>=b){v.pause();$('#tplay').innerHTML=PLAY}};
+ const close=r=>{alive=false;v.pause();v.removeAttribute('src');v.load();box.hidden=true;resolve(r)};
+ $('#tx0').onclick=()=>close(null);$('#tok').onclick=()=>close({in:a,out:b})})}
+
+/* ---------- save / load ---------- */
+const KEY='pose-saves';
+const readSaves=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch(e){return[]}};
+const writeSaves=a=>{localStorage.setItem(KEY,JSON.stringify(a))};
+const FIELDS=['off','v','op','neg','mode','marks','tx','ty','ts','tr','mirror','zoom'];
+function snapshot(name){const state={};FIELDS.forEach(k=>state[k]=JSON.parse(JSON.stringify(S[k])));
+ return{id:Date.now(),name,state,clock,pos:pos.slice(),clips:S.clips.map(c=>({name:c.file.name,full:c.full,in:c.in,out:c.out,track:c.track.map(k=>({t:+k.t.toFixed(3),p:k.p.map(q=>q.map(n=>+n.toFixed(1)))}))}))}}
+$('#doSave').onclick=()=>{if(!S.clips[0]?.track||!S.clips[1]?.track)return toast('量測完成後才能儲存');
+ if(job&&!$('#status').hidden)return toast('量測完成後才能儲存');
+ const name=$('#name').value.trim()||new Date().toLocaleString('zh-TW');
+ try{writeSaves([snapshot(name),...readSaves()]);toast('已儲存');$('#name').value='';listSaves()}catch(e){toast('儲存失敗：瀏覽器空間不足或禁止儲存')}};
+function listSaves(){const box=$('#list');box.textContent='';for(const r of readSaves()){const row=document.createElement('div');row.className='row';
+ const n=document.createElement('span');n.style.cssText='flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';n.textContent=r.name;
+ const l=document.createElement('button');l.textContent='載入';l.onclick=()=>loadSave(r);
+ const d=document.createElement('button');d.textContent='刪除';d.onclick=()=>{if(d.dataset.sure){writeSaves(readSaves().filter(x=>x.id!==r.id));listSaves()}else{d.dataset.sure=1;d.textContent='確定刪除'}};
+ row.append(n,l,d);box.appendChild(row)}}
+function loadSave(r){if(job)job.cancel=true;setPlaying(false);status('請重新上傳兩部影片');
+ S.clips.forEach((c,i)=>{if(c){dropVideo(c.video);URL.revokeObjectURL(c.url);S.clips[i]=null}$(i?'#upDemo':'#upMe').textContent=i?'上傳示範影片':'上傳我的影片'});
+ pending=r;views=null;ui();panel('upload');toast(`請重新上傳兩部影片：${r.clips[0].name}、${r.clips[1].name}`,8000)}
+function restore(){const r=pending;pending=null;FIELDS.forEach(k=>S[k]=JSON.parse(JSON.stringify(r.state[k])));clock=r.clock??r.pos[0]/r.state.v[0];pos=localAt(clock);views=null;status('');ui();syncVideos(true);toast('已載入')}
+
+/* ---------- export ---------- */
+let outFile=null;
+async function exportVideo(mult){
+ if(!S.clips[0]?.track||!S.clips[1]?.track)return toast('量測完成後才能輸出');
+ if(!window.MediaRecorder||!cv.captureStream)return toast('此瀏覽器不支援錄製');
+ const type=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+ setPlaying(false);$('#share').hidden=$('#dl').hidden=true;
+ if(!views)views=computeViews();
+ const b=S.mode==='side'?[0,0,9,8]:views.both, ar=clamp((b[2]-b[0])/(b[3]-b[1]),.5,2);
+ const even=n=>Math.round(n/2)*2,W=even(ar<1?1280*ar:1280),H=even(ar<1?1280:1280/ar);
+ const ex={cancel:false};exporting=ex;cv.width=W;cv.height=H;speedMult=mult;
+ const zoom=cv.style.transform;cv.style.transform='none';cv.style.objectFit='contain';
+ goto(0);await new Promise(r=>setTimeout(r,500));render();
+ const chunks=[],rec=new MediaRecorder(cv.captureStream(30),type?{mimeType:type,videoBitsPerSecond:8e6}:{});
+ rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+ const stopped=new Promise(r=>rec.onstop=r);
+ let timer;
+ ex.done=()=>{ex.done=()=>{};setTimeout(()=>rec.state!=='inactive'&&rec.stop(),150)};
+ const cancel=()=>{ex.cancel=true;ex.done()};
+ rec.start(500);setPlaying(true);
+ timer=setInterval(()=>status(`輸出中 ${Math.min(99,Math.round(nowT()/total()*100))}%`,cancel),200);
+ const hide=()=>{if(document.hidden)cancel()};document.addEventListener('visibilitychange',hide);
+ await stopped;
+ clearInterval(timer);document.removeEventListener('visibilitychange',hide);
+ exporting=null;speedMult=1;setPlaying(false);cv.style.objectFit='';cv.style.transform=zoom;goto(0);status('');
+ if(ex.cancel)return toast('已取消輸出');
+ const t=rec.mimeType||type||'video/webm',ext=t.includes('mp4')?'mp4':'webm';
+ outFile=new File(chunks,`姿勢比對.${ext}`,{type:t.split(';')[0]});
+ $('#share').hidden=!(navigator.canShare&&navigator.canShare({files:[outFile]}));$('#dl').hidden=false;toast('輸出完成')}
+$('#ex1').onclick=()=>exporting||exportVideo(1);$('#ex2').onclick=()=>exporting||exportVideo(.5);
+$('#share').onclick=()=>navigator.share({files:[outFile]}).catch(()=>{});
+$('#dl').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(outFile);a.download=outFile.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)};
+
+$('#play').innerHTML=PLAY;panel('upload');ui();requestAnimationFrame(tick);
+window.__app={S,nowT,total,goto,setPlaying,matrix,at,get pos(){return pos},get views(){return views}};
+</script>
+</body>
+</html>
